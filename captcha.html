@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vibe Captcha</title>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script type="module">
+      const SETTINGS = {
+        captchaLength: 2,
+        scrollSpeed: 3,
+        canvasWidth: 250,
+        canvasHeight: 150,
+        charCanvasSize: 50,
+        font: "bolder 50px Arial",
+      };
+
+      const canvas = document.getElementById("captchaCanvas");
+      canvas.width = SETTINGS.canvasWidth;
+      canvas.height = SETTINGS.canvasHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+
+      const backgroundCanvas = new OffscreenCanvas(canvas.width, canvas.height);
+      console.log("backgroundCanvas", backgroundCanvas);
+      const backgroundCtx = backgroundCanvas.getContext("2d", {
+        willReadFrequently: true,
+      });
+      backgroundCtx.imageSmoothingEnabled = false;
+
+      function generateCaptcha() {
+        const characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        let captchaText = "";
+        for (let i = 0; i < 2; i++) {
+          captchaText += characters.charAt(
+            Math.floor(Math.random() * characters.length),
+          );
+        }
+        return captchaText;
+      }
+
+      const captchaText = generateCaptcha();
+      const captchaBuffers = captchaText.split("").map((char) => {
+        const charCanvas = new OffscreenCanvas(
+          SETTINGS.charCanvasSize,
+          SETTINGS.charCanvasSize,
+        );
+        const charCtx = charCanvas.getContext("2d");
+        charCtx.imageSmoothingEnabled = false;
+        charCtx.font = SETTINGS.font;
+        charCtx.fillStyle = "black";
+        charCtx.fillText(char, 0, 40);
+        const imageData = charCtx.getImageData(
+          0,
+          0,
+          SETTINGS.charCanvasSize,
+          SETTINGS.charCanvasSize,
+        ); // Force rendering
+        for (let i = 0; i < SETTINGS.charCanvasSize; i++) {
+          for (let j = 0; j < SETTINGS.charCanvasSize; j++) {
+            const index = (j * SETTINGS.charCanvasSize + i) * 4;
+            if (imageData.data[index + 3] > 0) {
+              // If alpha > 0
+              imageData.data[index] = Math.floor(Math.random() * 256); // Random Red
+              imageData.data[index + 1] = Math.floor(Math.random() * 256); // Random Green
+              imageData.data[index + 2] = Math.floor(Math.random() * 256); // Random Blue
+            }
+          }
+        }
+        charCtx.putImageData(imageData, 0, 0);
+        return {
+          canvas: charCanvas,
+          vx: Math.random() > 0.5 ? 1 : -1,
+          vy: Math.random() > 0.5 ? 1 : -1,
+          x: Math.random() * (canvas.width - SETTINGS.charCanvasSize),
+          y: Math.random() * (canvas.height - SETTINGS.charCanvasSize),
+        };
+      });
+      ctx.font = "bold 48px Arial";
+      ctx.fillStyle = "black";
+
+      const fillCanvasRandomPixels = () => {
+        let imageData = backgroundCtx.getImageData(
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+          { willReadFrequently: true },
+        );
+        backgroundCtx.putImageData(imageData, 0, SETTINGS.scrollSpeed);
+        imageData = backgroundCtx.getImageData(
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+          { willReadFrequently: true },
+        );
+        const data = imageData.data;
+
+        for (let j = 0; j < SETTINGS.scrollSpeed; j++) {
+          for (let i = 0; i < canvas.width; i++) {
+            data[(j * canvas.width + i) * 4] = Math.floor(Math.random() * 256); // Red
+            data[(j * canvas.width + i) * 4 + 1] = Math.floor(
+              Math.random() * 256,
+            ); // Green
+            data[(j * canvas.width + i) * 4 + 2] = Math.floor(
+              Math.random() * 256,
+            ); // Blue
+            data[(j * canvas.width + i) * 4 + 3] = 255; // Alpha
+          }
+        }
+        backgroundCtx.putImageData(imageData, 0, 0);
+      };
+      for (let i = 0; i < canvas.height; i++) {
+        fillCanvasRandomPixels();
+      }
+
+      const drawCaptcha = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(backgroundCanvas, 0, 0);
+        for (let i = 0; i < captchaBuffers.length; i++) {
+          ctx.drawImage(
+            captchaBuffers[i].canvas,
+            captchaBuffers[i].x,
+            captchaBuffers[i].y,
+          );
+        }
+      };
+
+      const updateCaptchaPositions = () => {
+        for (let i = 0; i < captchaBuffers.length; i++) {
+          captchaBuffers[i].x += captchaBuffers[i].vx;
+          captchaBuffers[i].y += captchaBuffers[i].vy;
+
+          if (
+            captchaBuffers[i].x < 0 ||
+            captchaBuffers[i].x > canvas.width - SETTINGS.charCanvasSize
+          ) {
+            captchaBuffers[i].vx *= -1;
+          }
+          if (
+            captchaBuffers[i].y < 0 ||
+            captchaBuffers[i].y > canvas.height - SETTINGS.charCanvasSize
+          ) {
+            captchaBuffers[i].vy *= -1;
+          }
+        }
+      };
+
+      const loop = () => {
+        fillCanvasRandomPixels();
+        updateCaptchaPositions();
+        drawCaptcha();
+        requestAnimationFrame(loop);
+      };
+      loop();
+    </script>
+
+    <style>
+      canvas {
+        border: 1px solid black;
+        width: 500px;
+        height: 300px;
+        image-rendering: crisp-edges;
+      }
+    </style>
+
+    <script type="module">
+      const tesseractWorker = await Tesseract.createWorker();
+      tesseractWorker.setParameters({
+        tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        tessedit_pageseg_mode: Tesseract.PSM.PSM_SPARSE_TEXT,
+      });
+      /**
+       * @type {HTMLCanvasElement}
+       */
+      const captchaCanvas = document.getElementById("captchaCanvas");
+      /**
+       * @type {HTMLCanvasElement}
+       */
+      const outputCanvas = document.getElementById("outputCanvas");
+
+      outputCanvas.width = captchaCanvas.width;
+      outputCanvas.height = captchaCanvas.height;
+
+      const captchaCtx = captchaCanvas.getContext("2d", {
+        willReadFrequently: true,
+      });
+      const outputCtx = outputCanvas.getContext("2d", {
+        willReadFrequently: true,
+      });
+
+      let lastImageData = captchaCtx.getImageData(
+        0,
+        0,
+        captchaCanvas.width,
+        captchaCanvas.height,
+      );
+
+      let lastPrefillTime = performance.now();
+
+      const analyze = () => {
+        lastPrefillTime = performance.now();
+        const start = performance.now();
+        const imageData = captchaCtx.getImageData(
+          0,
+          0,
+          captchaCanvas.width,
+          captchaCanvas.height,
+        );
+
+        let totalShifts = 0;
+        let totalPixels = 0;
+        for (let col = 0; col < captchaCanvas.width; col++) {
+          for (let row = 0; row < captchaCanvas.height; row++) {
+            const index = (row * captchaCanvas.width + col) * 4;
+
+            for (
+              let cmpRow = row;
+              cmpRow < Math.max(captchaCanvas.height, row + 10);
+              cmpRow++
+            ) {
+              const cmpIndex = (cmpRow * captchaCanvas.width + col) * 4;
+              if (
+                lastImageData.data[index] === imageData.data[cmpIndex] &&
+                lastImageData.data[index + 1] ===
+                  imageData.data[cmpIndex + 1] &&
+                lastImageData.data[index + 2] ===
+                  imageData.data[cmpIndex + 2] &&
+                lastImageData.data[index + 3] === imageData.data[cmpIndex + 3]
+              ) {
+                totalShifts += cmpRow - row;
+                totalPixels++;
+                break;
+              }
+            }
+          }
+        }
+        const averageShift = Math.floor(totalShifts / totalPixels);
+
+        outputCtx.clearRect(0, 0, outputCanvas.width, outputCanvas.height);
+
+        const outputData = outputCtx.getImageData(
+          0,
+          0,
+          outputCanvas.width,
+          outputCanvas.height,
+        );
+        for (let col = 0; col < captchaCanvas.width; col++) {
+          for (let row = averageShift; row < captchaCanvas.height; row++) {
+            const index = (row * captchaCanvas.width + col) * 4;
+            const shiftedRow = row - averageShift;
+            const shiftedIndex = (shiftedRow * captchaCanvas.width + col) * 4;
+            if (
+              imageData.data[index] == lastImageData.data[shiftedIndex] &&
+              imageData.data[index + 1] ==
+                lastImageData.data[shiftedIndex + 1] &&
+              imageData.data[index + 2] ==
+                lastImageData.data[shiftedIndex + 2] &&
+              imageData.data[index + 3] == lastImageData.data[shiftedIndex + 3]
+            ) {
+              outputData.data[index] = 255;
+              outputData.data[index + 1] = 255;
+              outputData.data[index + 2] = 255;
+              outputData.data[index + 3] = 255; // Set alpha to fully opaque
+            } else {
+              outputData.data[index] = 0;
+              outputData.data[index + 1] = 0;
+              outputData.data[index + 2] = 0;
+              outputData.data[index + 3] = 255; // Set alpha to fully opaque
+            }
+          }
+        }
+
+        lastImageData = imageData;
+
+        outputCtx.putImageData(outputData, 0, 0);
+        const end = performance.now();
+        //console.log(`Analysis took ${end - start} ms`);
+        requestAnimationFrame(analyze);
+      };
+
+      const detect = async () => {
+        const detectAnalysisStart = lastPrefillTime;
+        await tesseractWorker
+          .recognize(outputCanvas, "eng", "blocks")
+          .then((res) => {
+            if (
+              res.data.symbols.length == 2 &&
+              Math.min(...res.data.symbols.map((s) => s.confidence)) > 80
+            ) {
+              const detectedSymbols = res.data.symbols.map(
+                (symbol) => symbol.text,
+              );
+              detectedSymbols.sort();
+              const detectedText = detectedSymbols.join("");
+              const detectEnd = performance.now();
+              document.querySelector("#solve").textContent =
+                `Detected text: ${detectedText} in ${Math.floor(
+                  detectEnd - detectAnalysisStart,
+                )} ms`;
+            }
+          });
+      };
+      setInterval(detect, 100);
+      analyze();
+    </script>
+  </head>
+  <body>
+    <h1>Vibe Captcha</h1>
+    <canvas id="captchaCanvas"></canvas>
+    <canvas id="outputCanvas"></canvas>
+    <h2 id="solve"></h2>
+  </body>
+</html>
